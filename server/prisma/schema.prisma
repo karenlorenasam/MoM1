@@ -1,0 +1,46 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Meeting {
+  id           Int               @id @default(autoincrement())
+  sessionId    String            @unique
+  title        String
+  status       String            @default("Scheduled")
+  createdAt    DateTime          @default(now())
+  endedAt      DateTime?
+  transcripts  TranscriptChunk[]
+  participants Participant[]
+  notes        MeetingNote[]
+}
+
+model TranscriptChunk {
+  id          Int      @id @default(autoincrement())
+  meetingId   String
+  speakerName String
+  text        String
+  timestamp   String
+  createdAt   DateTime @default(now())
+  meeting     Meeting  @relation(fields: [meetingId], references: [sessionId], onDelete: Cascade)
+}
+
+model Participant {
+  id          Int       @id @default(autoincrement())
+  meetingId   String
+  displayName String
+  joinedAt    DateTime  @default(now())
+  leftAt      DateTime?
+  meeting     Meeting   @relation(fields: [meetingId], references: [sessionId], onDelete: Cascade)
+}
+
+model MeetingNote {
+  id        Int      @id @default(autoincrement())
+  meetingId String   @unique
+  note      String
+  createdAt DateTime @default(now())
+  meeting   Meeting  @relation(fields: [meetingId], references: [sessionId], onDelete: Cascade)
+}

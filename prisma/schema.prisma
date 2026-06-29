@@ -1,0 +1,190 @@
+// Prisma schema file for MCC Faculty Meeting Minutes database models
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum UserRole {
+  Admin
+  Faculty
+  HOD
+  Committee_Member
+  Principal
+}
+
+enum MeetingStatus {
+  Scheduled
+  Live
+  Completed
+}
+
+enum AttendanceStatus {
+  Present
+  Absent
+}
+
+enum MinutesStatus {
+  Draft
+  Pending_HOD_Approval
+  Pending_Principal_Approval
+  Approved
+  Archived
+}
+
+enum SubscriptionTier {
+  Free
+  Pro
+  Enterprise
+}
+
+model User {
+  id               Int              @id @default(autoincrement())
+  name             String
+  email            String           @unique
+  password         String           // Encrypted hash
+  role             UserRole         @default(Committee_Member)
+  subscriptionTier SubscriptionTier @default(Free)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  // Relations
+  meetingsCreated  Meeting[]        @relation("MeetingCreator")
+  templatesCreated Template[]       @relation("TemplateCreator")
+  comments         MomComment[]
+  notifications    Notification[]
+}
+
+model Meeting {
+  id           Int           @id @default(autoincrement())
+  title        String
+  agenda       String        @db.Text
+  date         DateTime      @db.Date
+  startTime    String        // e.g. "10:30 AM" or ISO string
+  duration     Int           @default(0) // Duration in minutes
+  venue        String        @default("Zoom")
+  status       MeetingStatus @default(Scheduled)
+  audioUrl     String?       // AWS S3 bucket audio path
+  createdBy    Int
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  // Relations
+  creator          User                 @relation("MeetingCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  participants     Participant[]
+  transcripts      TranscriptSegment[]
+  notes            Notes?
+  generatedMinutes GeneratedMinutes?
+  comments         MomComment[]
+}
+
+model Participant {
+  id               Int              @id @default(autoincrement())
+  meetingId        Int
+  zoomId           String           // Zoom/Meet speaker identifier
+  name             String
+  email            String?
+  joinTime         DateTime?
+  leaveTime        DateTime?
+  duration         Int              @default(0) // time spent in minutes
+  attendanceStatus AttendanceStatus @default(Absent)
+
+  // Relations
+  meeting          Meeting          @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, zoomId])
+}
+
+model TranscriptSegment {
+  id           Int      @id @default(autoincrement())
+  meetingId    Int
+  speakerName  String
+  speakerId    String   // zoomId link or voice id
+  text         String   @db.Text
+  relativeTime String   // e.g. "00:01:23"
+  confidence   Float    @default(1.0) // Diarization/Speech confidence (0.0 to 1.0)
+  sentiment    String   @default("Neutral") // Positive, Negative, Neutral
+  timestamp    DateTime @default(now())
+
+  // Relations
+  meeting      Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+}
+
+model Notes {
+  id          Int      @id @default(autoincrement())
+  meetingId   Int      @unique
+  editorHtml  String?  @db.Text // Rich-text document format
+  manualNotes String?  @db.Text // Raw scratch notes
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  meeting     Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+}
+
+model Template {
+  id          Int      @id @default(autoincrement())
+  name        String
+  description String?
+  department  String?
+  committee   String?
+  sections    Json     // Array of sections visibility settings: [{id: string, label: string, visible: boolean}]
+  createdBy   Int?
+  createdAt   DateTime @default(now())
+
+  // Relations
+  creator     User?    @relation("TemplateCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+}
+
+model GeneratedMinutes {
+  id               Int           @id @default(autoincrement())
+  meetingId        Int           @unique
+  summary          String?       @db.Text
+  agendaDiscussion Json          // Array of agenda discussion summaries
+  decisions        Json          // List of key board decisions
+  actionItems      Json          // List of tasks, responsible person, deadline, status
+  status           MinutesStatus @default(Draft)
+  
+  // Signatures
+  facultySignature   String?
+  hodSignature       String?
+  principalSignature String?
+  
+  recommendations    String?       @db.Text
+  benediction        String?       @db.Text
+  templateId         Int?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  // Relations
+  meeting            Meeting       @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+}
+
+model MomComment {
+  id        Int      @id @default(autoincrement())
+  meetingId Int
+  userId    Int
+  userName  String
+  userRole  String
+  comment   String   @db.Text
+  createdAt DateTime @default(now())
+
+  // Relations
+  meeting   Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Notification {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  title     String
+  message   String   @db.Text
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  // Relations
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
