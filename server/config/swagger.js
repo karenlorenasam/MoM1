@@ -1,7 +1,7 @@
 const swaggerSpec = {
   openapi: '3.0.0',
   info: {
-    title: 'MCC VEMS & MoM API Documentation',
+    title: 'MoM API Documentation',
     version: '1.0.0',
     description: 'Enterprise-grade Minutes of Meeting (MoM) automation system backend services API.',
   },

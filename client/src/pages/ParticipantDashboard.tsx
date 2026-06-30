@@ -65,6 +65,7 @@ export const ParticipantDashboard: React.FC = () => {
                   item.responsible_person &&
                   u &&
                   (item.responsible_person.toLowerCase().includes(u.name.toLowerCase()) ||
+                    u.name.toLowerCase().includes(item.responsible_person.toLowerCase()) ||
                     item.responsible_person.toLowerCase().includes('faculty') ||
                     item.responsible_person.toLowerCase().includes('participant'))
               );

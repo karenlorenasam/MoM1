@@ -65,7 +65,7 @@ const calculateClockTime = (meetingTimeStr, relativeSeconds) => {
 const getAudioDuration = (filePath) => {
   return new Promise((resolve, reject) => {
     const cmd = `export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH" && ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "${filePath}"`;
-    exec(cmd, (err, stdout, stderr) => {
+    exec(cmd, { timeout: 30000 }, (err, stdout, stderr) => {
       if (err) {
         console.error(`[ffprobe Error] Failed to read audio duration:`, stderr);
         return reject(new Error(`Failed to read audio duration: ${stderr || err.message}`));
@@ -129,7 +129,7 @@ const transcribeWithRetry = async (chunkPath, apiKey, provider, maxRetries = 3) 
 const convertToMonoWav = (inputPath, outputPath) => {
   return new Promise((resolve, reject) => {
     const cmd = `export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH" && ffmpeg -y -i "${inputPath}" -ar 16000 -ac 1 -c:a pcm_s16le "${outputPath}"`;
-    exec(cmd, (err, stdout, stderr) => {
+    exec(cmd, { timeout: 180000 }, (err, stdout, stderr) => {
       if (err) {
         console.error(`[ffmpeg Error] Transcoding failed:`, stderr);
         return reject(new Error(`Audio transcoding to WAV failed: ${stderr || err.message}`));
@@ -144,7 +144,7 @@ const splitAudio = (filePath, outputDir, baseName, segmentTimeSecs = 600) => {
   return new Promise((resolve, reject) => {
     const outPattern = path.join(outputDir, `${baseName}_chunk_%03d.wav`);
     const cmd = `export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH" && ffmpeg -y -i "${filePath}" -f segment -segment_time ${segmentTimeSecs} -c copy "${outPattern}"`;
-    exec(cmd, (err, stdout, stderr) => {
+    exec(cmd, { timeout: 180000 }, (err, stdout, stderr) => {
       if (err) {
         console.error(`[ffmpeg Error] Slicing failed:`, stderr);
         return reject(new Error(`Audio splitting failed: ${stderr || err.message}`));
@@ -494,7 +494,7 @@ const uploadRecording = (req, res) => {
               model: chatModel,
               messages: [{ role: 'user', content: diarizePrompt }],
               response_format: { type: 'json_object' }
-            });
+            }, { timeout: 45000 });
 
             const parsed = JSON.parse(chatResponse.choices[0].message.content);
             diarizedDialogue = parsed.dialogue || [];
@@ -547,7 +547,7 @@ const uploadRecording = (req, res) => {
                 model: chatModel,
                 messages: [{ role: 'user', content: mappingPrompt }],
                 response_format: { type: 'json_object' }
-              });
+              }, { timeout: 45000 });
               
               const rawMappingResponse = mappingResponse.choices[0].message.content || '{}';
               let rawMappingObj = {};

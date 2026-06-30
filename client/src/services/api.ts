@@ -246,6 +246,7 @@ export const api = {
 
         const xhr = new XMLHttpRequest();
         xhr.open('POST', `${API_BASE_URL}/meetings/${meetingId}/recording`);
+        xhr.timeout = 360000; // 6-minute timeout
 
         const token = localStorage.getItem('zoom_mom_token');
         const openAiKey = localStorage.getItem('openai_api_key');
@@ -289,6 +290,10 @@ export const api = {
 
         xhr.onerror = () => {
           reject(new Error('Network connection interrupted during upload.'));
+        };
+
+        xhr.ontimeout = () => {
+          reject(new Error('Audio upload and processing timed out. Please check the Meeting History page in a few minutes as the server may still be processing it in the background.'));
         };
 
         xhr.send(formData);

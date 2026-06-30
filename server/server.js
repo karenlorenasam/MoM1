@@ -99,7 +99,7 @@ app.post('/api/mom/:meetingId/send-email', protect, exportController.sendMomEmai
 // Swagger
 app.get('/api/docs/swagger.json', (req, res) => res.json(swaggerSpec));
 app.get('/api/docs', (req, res) => {
-  res.send(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>MCC VEMS & MoM API Docs</title>
+  res.send(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>MoM API Docs</title>
     <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.11.0/swagger-ui.css"/>
     <style>body{margin:0;background:#fafafa;}.swagger-ui .topbar{background:#1e3a8a!important;}</style></head>
     <body><div id="swagger-ui"></div>
@@ -108,7 +108,7 @@ app.get('/api/docs', (req, res) => {
     </body></html>`);
 });
 
-app.get('/', (req, res) => res.json({ message: 'MCC VEMS & MoM API', status: 'online' }));
+app.get('/', (req, res) => res.json({ message: 'MoM API', status: 'online' }));
 app.use((req, res) => res.status(404).json({ message: 'Endpoint not found.' }));
 app.use((err, req, res, next) => {
   console.error('Server Error:', err.stack);

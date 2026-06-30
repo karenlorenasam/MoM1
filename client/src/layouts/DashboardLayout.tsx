@@ -96,6 +96,13 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
     }
   }, [keysOpen]);
 
+  useEffect(() => {
+    if (user && user.role !== 'Admin') {
+      localStorage.removeItem('nvidia_api_key');
+      localStorage.removeItem('openai_api_key');
+    }
+  }, [user]);
+
   const handleSaveKeys = (e: React.FormEvent) => {
     e.preventDefault();
     localStorage.setItem('nvidia_api_key', localNvidiaKey.trim());
@@ -666,19 +673,21 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                 <ListItemText primary={<Typography sx={{ fontSize: '0.8rem', color: darkMode ? '#FFF5CB' : '#5A3A22' }}>change password</Typography>} />
               </ListItemButton>
 
-              <ListItemButton
-                onClick={() => setKeysOpen(true)}
-                sx={{
-                  borderRadius: '6px',
-                  py: 0.5,
-                  '&:hover': { bgcolor: 'rgba(216, 162, 94, 0.08)' }
-                }}
-              >
-                <ListItemIcon sx={{ color: darkMode ? '#FFF5CB' : '#5A3A22', minWidth: 24 }}>
-                  <Key className="w-3.5 h-3.5" />
-                </ListItemIcon>
-                <ListItemText primary={<Typography sx={{ fontSize: '0.8rem', color: darkMode ? '#FFF5CB' : '#5A3A22' }}>AI API Keys</Typography>} />
-              </ListItemButton>
+              {user?.role === 'Admin' && (
+                <ListItemButton
+                  onClick={() => setKeysOpen(true)}
+                  sx={{
+                    borderRadius: '6px',
+                    py: 0.5,
+                    '&:hover': { bgcolor: 'rgba(216, 162, 94, 0.08)' }
+                  }}
+                >
+                  <ListItemIcon sx={{ color: darkMode ? '#FFF5CB' : '#5A3A22', minWidth: 24 }}>
+                    <Key className="w-3.5 h-3.5" />
+                  </ListItemIcon>
+                  <ListItemText primary={<Typography sx={{ fontSize: '0.8rem', color: darkMode ? '#FFF5CB' : '#5A3A22' }}>AI API Keys</Typography>} />
+                </ListItemButton>
+              )}
 
               <ListItemButton
                 onClick={handleLogout}
@@ -737,7 +746,14 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
   );
 
   return (
-    <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: 'background.default' }}>
+    <Box sx={{
+      display: 'flex',
+      height: location.pathname.startsWith('/mom/') ? '100vh' : 'auto',
+      minHeight: '100vh',
+      maxHeight: location.pathname.startsWith('/mom/') ? '100vh' : 'none',
+      overflow: location.pathname.startsWith('/mom/') ? 'hidden' : 'auto',
+      bgcolor: 'background.default'
+    }}>
       <CssBaseline />
       
       {/* Floating Mobile menu trigger button */}
@@ -811,14 +827,17 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
         component="main"
         sx={{
           flexGrow: 1,
-          p: { xs: 2.5, sm: 4 },
+          p: location.pathname.startsWith('/mom/') ? 0 : { xs: 2.5, sm: 4 },
           width: { sm: `calc(100% - ${drawerWidth}px)` },
           mt: 0,
-          minHeight: '100vh',
+          height: location.pathname.startsWith('/mom/') ? '100vh' : 'auto',
+          minHeight: location.pathname.startsWith('/mom/') ? '100vh' : '100vh',
+          maxHeight: location.pathname.startsWith('/mom/') ? '100vh' : 'none',
           display: 'flex',
           flexDirection: 'column',
           bgcolor: 'background.default',
-          transition: 'all 0.3s'
+          transition: 'all 0.3s',
+          overflow: location.pathname.startsWith('/mom/') ? 'hidden' : 'auto',
         }}
       >
         {children}
@@ -941,42 +960,44 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
       </Dialog>
 
       {/* 3. API Keys Dialog (settings -> AI API Keys) */}
-      <Dialog open={keysOpen} onClose={() => setKeysOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontWeight: 700 }}>AI API Keys Configuration</DialogTitle>
-        <form onSubmit={handleSaveKeys}>
-          <DialogContent sx={{ pt: 1 }}>
-            <Typography variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>
-              These keys are stored locally in your browser's localStorage and are sent to the backend to authenticate your audio transcription and summaries.
-            </Typography>
+      {user?.role === 'Admin' && (
+        <Dialog open={keysOpen} onClose={() => setKeysOpen(false)} maxWidth="xs" fullWidth>
+          <DialogTitle sx={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontWeight: 700 }}>AI API Keys Configuration</DialogTitle>
+          <form onSubmit={handleSaveKeys}>
+            <DialogContent sx={{ pt: 1 }}>
+              <Typography variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>
+                These keys are stored locally in your browser's localStorage and are sent to the backend to authenticate your audio transcription and summaries.
+              </Typography>
 
-            <TextField
-              fullWidth
-              label="NVIDIA API Key"
-              placeholder="nvapi-..."
-              value={localNvidiaKey}
-              onChange={(e) => setLocalNvidiaKey(e.target.value)}
-              sx={{ mb: 3 }}
-              helperText="Required for NVIDIA Parakeet Speech-to-Text"
-            />
+              <TextField
+                fullWidth
+                label="NVIDIA API Key"
+                placeholder="nvapi-..."
+                value={localNvidiaKey}
+                onChange={(e) => setLocalNvidiaKey(e.target.value)}
+                sx={{ mb: 3 }}
+                helperText="Required for NVIDIA Parakeet Speech-to-Text"
+              />
 
-            <TextField
-              fullWidth
-              label="OpenAI API Key (Optional)"
-              placeholder="sk-..."
-              value={localOpenaiKey}
-              onChange={(e) => setLocalOpenaiKey(e.target.value)}
-              sx={{ mb: 1 }}
-              helperText="Fallback key for GPT-based speaker diarization"
-            />
-          </DialogContent>
-          <DialogActions sx={{ px: 3, pb: 3 }}>
-            <Button onClick={() => setKeysOpen(false)} color="inherit">Cancel</Button>
-            <Button type="submit" variant="contained">
-              Save Keys
-            </Button>
-          </DialogActions>
-        </form>
-      </Dialog>
+              <TextField
+                fullWidth
+                label="OpenAI API Key (Optional)"
+                placeholder="sk-..."
+                value={localOpenaiKey}
+                onChange={(e) => setLocalOpenaiKey(e.target.value)}
+                sx={{ mb: 1 }}
+                helperText="Fallback key for GPT-based speaker diarization"
+              />
+            </DialogContent>
+            <DialogActions sx={{ px: 3, pb: 3 }}>
+              <Button onClick={() => setKeysOpen(false)} color="inherit">Cancel</Button>
+              <Button type="submit" variant="contained">
+                Save Keys
+              </Button>
+            </DialogActions>
+          </form>
+        </Dialog>
+      )}
     </Box>
   );
 };

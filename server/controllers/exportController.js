@@ -55,6 +55,74 @@ const mapSpeakersInObject = (obj, mapping) => {
   return obj;
 };
 
+// Helper: format date for header
+const formatDate = (dateStr) => {
+  if (!dateStr) return '';
+  const match = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (match) {
+    return `${match[3]}.${match[2]}.${match[1]}`;
+  }
+  return dateStr;
+};
+
+// Helper: get dynamic header title
+const getMeetingHeaderTitle = (m) => {
+  const cleanTitle = (m.title || 'FACULTY MEETING').toUpperCase().trim();
+  const cleanDate = formatDate(m.date);
+  const cleanTime = (m.time || '').trim();
+  const cleanVenue = (m.venue || '').toUpperCase().trim();
+  
+  let result = 'MINUTES OF ';
+  if (cleanTitle.startsWith('MINUTES OF')) {
+    result = cleanTitle;
+  } else {
+    result += cleanTitle;
+  }
+  
+  if (cleanDate || cleanTime || cleanVenue) {
+    result += ' HELD ON ';
+    if (cleanDate) result += cleanDate;
+    if (cleanTime) result += ` AT ${cleanTime}`;
+    if (cleanVenue) result += ` IN THE ${cleanVenue}`;
+  }
+  return result.toUpperCase();
+};
+
+// Helper: clean raw html content and extract lines without bullets/markup
+const cleanLines = (rawContent) => {
+  if (!rawContent) return [];
+  const plainText = rawContent
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/p>/gi, '\n')
+    .replace(/<\/div>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .trim();
+  return plainText
+    .split('\n')
+    .map(l => l.trim())
+    .filter(l => l.length > 0)
+    .map(l => l.replace(/^[•\-\*\s]+/, '').trim()); // Strip leading bullet/dash/asterisk
+};
+
+// Helper: check if a section should be omitted from export
+const shouldOmitSection = (content) => {
+  if (!content) return true;
+  const clean = content.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim().toLowerCase();
+  if (clean === '' || clean === 'nil' || clean === 'nill' || clean === 'not discussed' || clean === 'not discussed during this meeting.') {
+    return true;
+  }
+  return false;
+};
+
+// Helper: check if a line is a subheading (entirely uppercase)
+const isSubheading = (text) => {
+  const clean = text.trim();
+  if (clean.length < 3) return false;
+  if (/^\d+$/.test(clean)) return false;
+  return clean === clean.toUpperCase();
+};
+
 // Helper to fetch and normalize export data
 const fetchMeetingExportData = async (meetingId) => {
   const meetingRes = await db.query(
@@ -116,92 +184,47 @@ const generatePDFBuffer = (meeting) => {
   return new Promise((resolve, reject) => {
     try {
       const { mom } = meeting;
-      const LEFT   = 60;
-      const RIGHT  = 540;
-      const WIDTH  = RIGHT - LEFT;           // 480pt full text width
+      const LEFT   = 72;
+      const RIGHT  = 523;
+      const WIDTH  = RIGHT - LEFT; // 451pt text width
 
-      const doc = new PDFDocument({ margin: 0, size: 'A4' });
+      const doc = new PDFDocument({ margin: 72, size: 'A4', bufferPages: true });
       const buffers = [];
       doc.on('data', chunk => buffers.push(chunk));
       doc.on('end', () => resolve(Buffer.concat(buffers)));
       doc.on('error', err => reject(err));
 
       // ── LETTERHEAD ──────────────────────────────────────────────────────────
-      doc.y = 40;
+      doc.y = 72;
+
+      // Department of Botany
+      doc.fillColor('#000000')
+         .fontSize(12)
+         .font('Times-Bold')
+         .text('DEPARTMENT OF BOTANY', LEFT, doc.y, { width: WIDTH, align: 'center' });
+      doc.moveDown(0.2);
 
       // Institution name
-      doc.fillColor('#7A1F1F')
-         .fontSize(15)
-         .font('Helvetica-Bold')
-         .text('MADRAS CHRISTIAN COLLEGE (AUTONOMOUS)', LEFT, doc.y, { width: WIDTH, align: 'center' });
-      doc.moveDown(0.3);
-
-      doc.fillColor('#333333')
-         .fontSize(11)
-         .font('Helvetica-Bold')
-         .text('Department of Botany', LEFT, doc.y, { width: WIDTH, align: 'center' });
+      doc.text('MADRAS CHRISTIAN COLLEGE (AUTONOMOUS)', LEFT, doc.y, { width: WIDTH, align: 'center' });
       doc.moveDown(0.2);
 
-      doc.fillColor('#555555')
-         .fontSize(9)
-         .font('Helvetica')
-         .text('Tambaram, Chennai - 600 059', LEFT, doc.y, { width: WIDTH, align: 'center' });
-      doc.moveDown(0.5);
-
-      // Thin rule
-      doc.moveTo(LEFT, doc.y).lineTo(RIGHT, doc.y).strokeColor('#7A1F1F').lineWidth(1.5).stroke();
-      doc.moveDown(0.4);
-
-      // Document title
-      doc.fillColor('#1a1a1a')
-         .fontSize(13)
-         .font('Helvetica-Bold')
-         .text('MINUTES OF FACULTY MEETING', LEFT, doc.y, { width: WIDTH, align: 'center' });
+      // Location
+      doc.fontSize(10.5)
+         .text('Tambaram, Chennai – 600 059, India', LEFT, doc.y, { width: WIDTH, align: 'center' });
       doc.moveDown(0.2);
 
-      // Thick rule
-      doc.moveTo(LEFT, doc.y).lineTo(RIGHT, doc.y).strokeColor('#7A1F1F').lineWidth(2).stroke();
-      doc.moveDown(0.6);
+      // Accreditation
+      doc.fontSize(9.5)
+         .font('Times-Italic')
+         .text("UGC- College with Potential for Excellence. Reaccredited with 'A' Grade by NAAC", LEFT, doc.y, { width: WIDTH, align: 'center' });
+      doc.moveDown(1.5);
 
-      // ── MEETING METADATA (two columns, but rendered safely) ─────────────────
-      const metaY = doc.y;
-      const COL1_X = LEFT;
-      const COL2_X = LEFT + 240;
-      const COL_W  = 220;
-      const LINE_H = 16;
-
-      doc.fontSize(10).fillColor('#111111');
-
-      const meta = [
-        ['Meeting Title:', sanitizePdfText(meeting.title)],
-        ['Date & Time:',  sanitizePdfText(`${meeting.date || ''} at ${meeting.time || ''}`)],
-        ['Organizer:',    sanitizePdfText(meeting.organizer_name || 'N/A')],
-        ['Venue/Link:',   sanitizePdfText(meeting.venue || 'N/A')],
-      ];
-      const metaRight = [
-        ['Department:', sanitizePdfText(meeting.department_name || 'Botany')],
-        ['Status:',     sanitizePdfText(mom.status || 'Draft')],
-        ['Export Date:', new Date().toLocaleDateString('en-IN')],
-      ];
-
-      meta.forEach((row, i) => {
-        const y = metaY + i * LINE_H;
-        doc.font('Helvetica-Bold').text(row[0], COL1_X, y, { width: 90, lineBreak: false });
-        doc.font('Helvetica').text(row[1], COL1_X + 92, y, { width: COL_W - 92, lineBreak: false });
-      });
-      metaRight.forEach((row, i) => {
-        const y = metaY + i * LINE_H;
-        doc.font('Helvetica-Bold').text(row[0], COL2_X, y, { width: 80, lineBreak: false });
-        doc.font('Helvetica').text(row[1], COL2_X + 82, y, { width: COL_W - 82, lineBreak: false });
-      });
-
-      // Move cursor below the metadata block
-      const metaRows = Math.max(meta.length, metaRight.length);
-      doc.y = metaY + metaRows * LINE_H + 12;
-
-      // Divider
-      doc.moveTo(LEFT, doc.y).lineTo(RIGHT, doc.y).strokeColor('#cccccc').lineWidth(0.8).stroke();
-      doc.y += 14;
+      // Header title
+      const headerTitle = getMeetingHeaderTitle(meeting);
+      doc.font('Times-Bold')
+         .fontSize(11.5)
+         .text(headerTitle, LEFT, doc.y, { width: WIDTH, align: 'center' });
+      doc.moveDown(2);
 
       // ── SECTIONS ─────────────────────────────────────────────────────────────
       let sections = mom.sections;
@@ -209,77 +232,110 @@ const generatePDFBuffer = (meeting) => {
         try { sections = JSON.parse(sections); } catch (e) {}
       }
 
-      // Helper: render a section heading + content block
-      const renderSection = (headingText, rawContent) => {
-        if (doc.y > 720) { doc.addPage(); doc.y = 50; }
+      const renderSectionPDF = (sect) => {
+        if (sect.visible === false) return;
+        const rawContent = sect.content || '';
+        if (shouldOmitSection(rawContent)) return;
+        if (doc.y > 700) { doc.addPage(); }
 
-        // Section heading — full width from LEFT margin
-        doc.fillColor('#1e3a8a')
-           .fontSize(11)
-           .font('Helvetica-Bold')
-           .text(sanitizePdfText(headingText), LEFT, doc.y, { width: WIDTH });
-        doc.moveDown(0.3);
+        const headingName = sect.romeral || (sect.label ? sect.label.toUpperCase() : (sect.id || '').toUpperCase());
 
-        // Content — clean bullet lines, always from LEFT margin
-        const plainText = (rawContent || 'Nil')
-          .replace(/<br\s*\/?>/gi, '\n')
-          .replace(/<\/p>/gi, '\n')
-          .replace(/<\/div>/gi, '\n')
-          .replace(/<[^>]*>/g, '')
-          .replace(/&nbsp;/g, ' ')
-          .trim();
+        if (sect.id === 'members') {
+          doc.font('Times-Bold').fontSize(11).text(headingName.toUpperCase(), LEFT, doc.y, { width: WIDTH });
+          doc.moveDown(0.4);
 
-        const lines = plainText.split('\n').map(l => l.trim());
-        doc.fillColor('#111827').fontSize(10).font('Helvetica');
+          const names = cleanLines(rawContent);
+          doc.font('Times-Roman').fontSize(10.5);
+          names.forEach(name => {
+            if (doc.y > 720) { doc.addPage(); }
+            doc.text(sanitizePdfText(name), LEFT, doc.y, { width: WIDTH, align: 'left' });
+            doc.moveDown(0.2);
+          });
+          doc.moveDown(0.8);
+        } else if (sect.id === 'prayer' || sect.id === 'welcome' || sect.id === 'leave') {
+          const cleanText = cleanLines(rawContent).join(' ');
+          doc.font('Times-Bold').fontSize(10.5).text(`${headingName.toUpperCase()}: `, LEFT, doc.y, { lineBreak: false });
+          doc.font('Times-Roman').fontSize(10.5).text(sanitizePdfText(cleanText), { width: WIDTH, align: 'justify' });
+          doc.moveDown(0.8);
+        } else {
+          doc.font('Times-Bold').fontSize(11).text(`${headingName.toUpperCase()}:`, LEFT, doc.y, { width: WIDTH });
+          doc.moveDown(0.4);
 
-        for (const line of lines) {
-          if (!line) { doc.moveDown(0.25); continue; }
-          if (doc.y > 730) { doc.addPage(); doc.y = 50; }
-          doc.text(sanitizePdfText(line), LEFT, doc.y, { width: WIDTH });
+          const paragraphs = cleanLines(rawContent);
+          paragraphs.forEach(p => {
+            if (doc.y > 700) { doc.addPage(); }
+            if (isSubheading(p)) {
+              doc.font('Times-Bold').fontSize(10.5);
+              doc.text(sanitizePdfText(p), LEFT + 12, doc.y, { width: WIDTH - 12, align: 'left' });
+            } else {
+              doc.font('Times-Roman').fontSize(10.5);
+              doc.text('\u2022  ', LEFT + 12, doc.y, { lineBreak: false });
+              doc.text(sanitizePdfText(p), LEFT + 24, doc.y, { width: WIDTH - 24, align: 'justify' });
+            }
+            doc.moveDown(0.4);
+          });
+          doc.moveDown(0.8);
         }
-        doc.moveDown(1);
       };
 
       if (Array.isArray(sections) && sections.length > 0) {
         for (const sect of sections) {
-          if (sect.visible === false) continue;
-          const headingText = sect.romeral || (sect.label ? sect.label.toUpperCase() : (sect.id || '').toUpperCase());
-          renderSection(headingText, sect.content);
+          renderSectionPDF(sect);
         }
       } else {
-        renderSection('AGENDA', meeting.agenda || 'No agenda provided.');
-        if (mom.summary) renderSection('EXECUTIVE SUMMARY', mom.summary);
+        // Fallback fields from mom
+        if (mom.summary && !shouldOmitSection(mom.summary)) {
+          renderSectionPDF({ id: 'summary', label: 'EXECUTIVE SUMMARY', content: mom.summary });
+        }
+        if (mom.agenda_discussion) {
+          let agendaArr = mom.agenda_discussion;
+          if (typeof agendaArr === 'string') {
+            try { agendaArr = JSON.parse(agendaArr); } catch (e) {}
+          }
+          if (Array.isArray(agendaArr)) {
+            let agendaStr = '';
+            agendaArr.forEach(item => {
+              agendaStr += `AGENDA: ${item.agenda || ''}\n${item.discussion || ''}\n\n`;
+            });
+            if (!shouldOmitSection(agendaStr)) {
+              renderSectionPDF({ id: 'agenda', label: 'AGENDA & DISCUSSIONS', content: agendaStr });
+            }
+          }
+        }
+        if (mom.decisions && mom.decisions.length > 0) {
+          const decisionsStr = mom.decisions.map(d => `• ${d}`).join('\n');
+          if (!shouldOmitSection(decisionsStr)) {
+            renderSectionPDF({ id: 'decisions', label: 'DECISIONS RESOLVED', content: decisionsStr });
+          }
+        }
+        if (mom.action_items && mom.action_items.length > 0) {
+          const itemsStr = mom.action_items.map(act => `• Task: ${act.task || ''} | Responsible: ${act.responsible_person || 'N/A'} | Deadline: ${act.deadline || 'N/A'}`).join('\n');
+          if (!shouldOmitSection(itemsStr)) {
+            renderSectionPDF({ id: 'action_items', label: 'ACTION ITEMS TRACKER', content: itemsStr });
+          }
+        }
+        if (mom.recommendations && !shouldOmitSection(mom.recommendations)) {
+          renderSectionPDF({ id: 'recommendations', label: 'RECOMMENDATIONS', content: mom.recommendations });
+        }
+        if (mom.benediction && !shouldOmitSection(mom.benediction)) {
+          renderSectionPDF({ id: 'benediction', label: 'BENEDICTION', content: mom.benediction });
+        }
       }
 
-      // ── SIGNATURES BLOCK ─────────────────────────────────────────────────────
-      if (doc.y > 650) { doc.addPage(); doc.y = 50; }
-      doc.y += 10;
-
-      doc.moveTo(LEFT, doc.y).lineTo(RIGHT, doc.y).strokeColor('#cccccc').lineWidth(0.8).stroke();
-      doc.y += 12;
-
-      doc.fillColor('#1e3a8a').fontSize(11).font('Helvetica-Bold')
-         .text('SIGNATURES', LEFT, doc.y, { width: WIDTH, align: 'center' });
-      doc.y += 20;
-
-      const sigY     = doc.y;
-      const sigW     = 140;
-      const sigGap   = 30;
-      const sig1X    = LEFT;
-      const sig2X    = LEFT + sigW + sigGap;
-      const sig3X    = LEFT + (sigW + sigGap) * 2;
-
-      [
-        { x: sig1X, label: 'Faculty / Recorder', val: mom.faculty_signature   || 'Not Signed' },
-        { x: sig2X, label: 'HOD Approval',        val: mom.hod_signature      || 'Not Signed' },
-        { x: sig3X, label: 'Principal Sign-off',   val: mom.principal_signature || 'Not Signed' },
-      ].forEach(sig => {
-        doc.moveTo(sig.x, sigY + 30).lineTo(sig.x + sigW, sigY + 30).strokeColor('#9ca3af').lineWidth(1).stroke();
-        doc.fillColor('#1f2937').fontSize(8).font('Helvetica-Bold')
-           .text(sig.label, sig.x, sigY + 33, { width: sigW });
-        doc.fillColor('#6b7280').fontSize(8).font('Helvetica-Oblique')
-           .text(sanitizePdfText(sig.val), sig.x, sigY + 45, { width: sigW });
-      });
+      // Add page numbers at the bottom of each page
+      const range = doc.bufferedPageRange();
+      for (let i = 0; i < range.count; i++) {
+        doc.switchToPage(i);
+        const oldBottomMargin = doc.page.margins.bottom;
+        doc.page.margins.bottom = 0;
+        
+        doc.fillColor('#555555')
+           .fontSize(9)
+           .font('Times-Roman')
+           .text(`Page ${i + 1} of ${range.count}`, LEFT, 800, { width: WIDTH, align: 'center', lineBreak: false });
+           
+        doc.page.margins.bottom = oldBottomMargin;
+      }
 
       doc.end();
     } catch (err) {
@@ -406,7 +462,7 @@ const emailPDF = async (req, res) => {
           <p>The PDF document includes the full agenda, discussion points, action items, and official approvals.</p>
           
           <p style="margin-top: 30px; font-size: 12px; color: #6b7280; border-top: 1px solid #eee; padding-top: 15px;">
-            This is an automated institutional notification from the MCC VEMS & MoM portal.
+            This is an automated institutional notification from the MoM portal.
           </p>
         </div>
       </div>
@@ -502,7 +558,7 @@ const sendMomEmail = async (req, res) => {
           <p>We have attached the minutes in both PDF and Word (.docx) formats for your reference.</p>
           
           <p style="margin-top: 30px; font-size: 12px; color: #6b7280; border-top: 1px solid #eee; padding-top: 15px;">
-            This is an automated institutional notification from the MCC VEMS & MoM portal.
+            This is an automated institutional notification from the MoM portal.
           </p>
         </div>
       </div>
@@ -542,63 +598,42 @@ const sendMomEmail = async (req, res) => {
 const generateDOCXBuffer = async (meeting) => {
   const { mom } = meeting;
 
-  // Formulate Sections array
   const docChildren = [
     new Paragraph({
-      text: "MADRAS CHRISTIAN COLLEGE (AUTONOMOUS)",
-      heading: HeadingLevel.HEADING_1,
       alignment: AlignmentType.CENTER,
+      children: [
+        new TextRun({ text: "DEPARTMENT OF BOTANY", bold: true, size: 24 }),
+      ],
+      spacing: { after: 40 },
     }),
     new Paragraph({
-      text: "Department of Botany",
-      heading: HeadingLevel.HEADING_2,
       alignment: AlignmentType.CENTER,
+      children: [
+        new TextRun({ text: "MADRAS CHRISTIAN COLLEGE (AUTONOMOUS)", bold: true, size: 24 }),
+      ],
+      spacing: { after: 40 },
     }),
     new Paragraph({
-      text: "MINUTES OF FACULTY MEETING",
-      heading: HeadingLevel.HEADING_3,
       alignment: AlignmentType.CENTER,
-    }),
-    new Paragraph({ text: "" }), // Space
-    
-    // Meeting metadata list
-    new Paragraph({
       children: [
-        new TextRun({ text: "Meeting Title: ", bold: true }),
-        new TextRun(meeting.title || 'N/A'),
-      ]
+        new TextRun({ text: "Tambaram, Chennai – 600 059, India", bold: true, size: 21 }),
+      ],
+      spacing: { after: 40 },
     }),
     new Paragraph({
+      alignment: AlignmentType.CENTER,
       children: [
-        new TextRun({ text: "Date & Time: ", bold: true }),
-        new TextRun(`${meeting.date || ''} at ${meeting.time || meeting.start_time || ''}`),
-      ]
+        new TextRun({ text: "UGC- College with Potential for Excellence. Reaccredited with 'A' Grade by NAAC", italic: true, size: 19 }),
+      ],
+      spacing: { after: 240 },
     }),
     new Paragraph({
+      alignment: AlignmentType.CENTER,
       children: [
-        new TextRun({ text: "Organizer: ", bold: true }),
-        new TextRun(meeting.organizer_name || 'N/A'),
-      ]
+        new TextRun({ text: getMeetingHeaderTitle(meeting), bold: true, size: 23 }),
+      ],
+      spacing: { after: 360 },
     }),
-    new Paragraph({
-      children: [
-        new TextRun({ text: "Venue/Link: ", bold: true }),
-        new TextRun(meeting.venue || 'Zoom'),
-      ]
-    }),
-    new Paragraph({
-      children: [
-        new TextRun({ text: "Department: ", bold: true }),
-        new TextRun(meeting.department_name || 'CS Department'),
-      ]
-    }),
-    new Paragraph({
-      children: [
-        new TextRun({ text: "Status: ", bold: true }),
-        new TextRun(mom.status || 'Draft'),
-      ]
-    }),
-    new Paragraph({ text: "" }),
   ];
 
   let sections = mom.sections;
@@ -606,141 +641,135 @@ const generateDOCXBuffer = async (meeting) => {
     try { sections = JSON.parse(sections); } catch (e) {}
   }
 
+  const renderSectionDOCX = (sect) => {
+    if (sect.visible === false) return;
+    const rawContent = sect.content || '';
+    if (shouldOmitSection(rawContent)) return;
+    
+    const headingName = sect.romeral || (sect.label ? sect.label.toUpperCase() : (sect.id || '').toUpperCase());
+
+    if (sect.id === 'members') {
+      docChildren.push(new Paragraph({
+        children: [
+          new TextRun({ text: headingName.toUpperCase(), bold: true, size: 22 }),
+        ],
+        spacing: { before: 240, after: 120 },
+      }));
+
+      const names = cleanLines(rawContent);
+      names.forEach(name => {
+        docChildren.push(new Paragraph({
+          children: [
+            new TextRun({ text: name, size: 21 }),
+          ],
+          spacing: { after: 60 },
+        }));
+      });
+      docChildren.push(new Paragraph({ text: "", spacing: { after: 120 } }));
+    } else if (sect.id === 'prayer' || sect.id === 'welcome' || sect.id === 'leave') {
+      const cleanText = cleanLines(rawContent).join(' ');
+      docChildren.push(new Paragraph({
+        alignment: AlignmentType.BOTH,
+        children: [
+          new TextRun({ text: `${headingName.toUpperCase()}: `, bold: true, size: 21 }),
+          new TextRun({ text: cleanText, size: 21 }),
+        ],
+        spacing: { before: 120, after: 120 },
+      }));
+    } else {
+      docChildren.push(new Paragraph({
+        children: [
+          new TextRun({ text: `${headingName.toUpperCase()}:`, bold: true, size: 22 }),
+        ],
+        spacing: { before: 240, after: 60 },
+      }));
+
+      const paragraphs = cleanLines(rawContent);
+      paragraphs.forEach(p => {
+        const isSub = isSubheading(p);
+        docChildren.push(new Paragraph({
+          alignment: AlignmentType.BOTH,
+          indent: { left: isSub ? 288 : 432 },
+          children: [
+            new TextRun({
+              text: isSub ? p : `•  ${p}`,
+              bold: isSub,
+              size: 21
+            }),
+          ],
+          spacing: { after: 120 },
+        }));
+      });
+    }
+  };
+
   if (Array.isArray(sections) && sections.length > 0) {
     for (const sect of sections) {
-      if (sect.visible === false) continue;
-      
-      docChildren.push(new Paragraph({
-        text: sect.romeral || sect.label || '',
-        heading: HeadingLevel.HEADING_2,
-      }));
-      
-      const plainText = (sect.content || 'Not discussed during this meeting.')
-        .replace(/<br\s*\/?>/gi, '\n')
-        .replace(/<\/p>/gi, '\n')
-        .replace(/<\/div>/gi, '\n')
-        .replace(/<[^>]*>/g, '') // Strip remaining HTML tags
-        .replace(/&nbsp;/g, ' ')
-        .trim();
-        
-      const lines = plainText.split('\n');
-      for (const line of lines) {
-        if (line.trim()) {
-          docChildren.push(new Paragraph({
-            text: line.trim()
-          }));
-        }
-      }
-      docChildren.push(new Paragraph({ text: "" }));
+      renderSectionDOCX(sect);
     }
   } else {
     // Fallback if no sections
-    docChildren.push(new Paragraph({ text: "Executive Summary", heading: HeadingLevel.HEADING_2 }));
-    docChildren.push(new Paragraph({ text: mom.summary || "No summary available." }));
-    docChildren.push(new Paragraph({ text: "" }));
-
+    if (mom.summary && !shouldOmitSection(mom.summary)) {
+      renderSectionDOCX({ id: 'summary', label: 'EXECUTIVE SUMMARY', content: mom.summary });
+    }
     if (mom.agenda_discussion) {
-      docChildren.push(new Paragraph({ text: "Agenda & Discussions", heading: HeadingLevel.HEADING_2 }));
       let agendaArr = mom.agenda_discussion;
       if (typeof agendaArr === 'string') {
         try { agendaArr = JSON.parse(agendaArr); } catch (e) {}
       }
       if (Array.isArray(agendaArr)) {
-        for (const item of agendaArr) {
-          docChildren.push(new Paragraph({
-            children: [
-              new TextRun({ text: `Agenda: ${item.agenda || ''}\n`, bold: true }),
-              new TextRun(item.discussion || ''),
-            ]
-          }));
+        let agendaStr = '';
+        agendaArr.forEach(item => {
+          agendaStr += `AGENDA: ${item.agenda || ''}\n${item.discussion || ''}\n\n`;
+        });
+        if (!shouldOmitSection(agendaStr)) {
+          renderSectionDOCX({ id: 'agenda', label: 'AGENDA & DISCUSSIONS', content: agendaStr });
         }
       }
-      docChildren.push(new Paragraph({ text: "" }));
     }
-
-    // Decisions Resolved
     if (mom.decisions && mom.decisions.length > 0) {
-      docChildren.push(new Paragraph({ text: "Decisions Resolved", heading: HeadingLevel.HEADING_2 }));
-      for (const dec of mom.decisions) {
-        docChildren.push(new Paragraph({
-          children: [
-            new TextRun({ text: "✓ ", bold: true, color: "047857" }),
-            new TextRun(dec),
-          ]
-        }));
+      const decisionsStr = mom.decisions.map(d => `• ${d}`).join('\n');
+      if (!shouldOmitSection(decisionsStr)) {
+        renderSectionDOCX({ id: 'decisions', label: 'DECISIONS RESOLVED', content: decisionsStr });
       }
-      docChildren.push(new Paragraph({ text: "" }));
     }
-
-    // Action Items Table
     if (mom.action_items && mom.action_items.length > 0) {
-      docChildren.push(new Paragraph({ text: "Action Items Tracker", heading: HeadingLevel.HEADING_2 }));
-
-      const tableRows = [
-        new TableRow({
-          children: [
-            new TableCell({ children: [new Paragraph({ text: "Action Task / Deliverable", bold: true })], width: { size: 50, type: WidthType.PERCENTAGE } }),
-            new TableCell({ children: [new Paragraph({ text: "Responsible", bold: true })], width: { size: 25, type: WidthType.PERCENTAGE } }),
-            new TableCell({ children: [new Paragraph({ text: "Deadline", bold: true })], width: { size: 15, type: WidthType.PERCENTAGE } }),
-            new TableCell({ children: [new Paragraph({ text: "Status", bold: true })], width: { size: 10, type: WidthType.PERCENTAGE } }),
-          ],
-        }),
-      ];
-
-      for (const act of mom.action_items) {
-        tableRows.push(
-          new TableRow({
-            children: [
-              new TableCell({ children: [new Paragraph(act.task || '')] }),
-              new TableCell({ children: [new Paragraph(act.responsible_person || 'N/A')] }),
-              new TableCell({ children: [new Paragraph(act.deadline || 'N/A')] }),
-              new TableCell({ children: [new Paragraph(act.status || 'Pending')] }),
-            ],
-          })
-        );
+      const itemsStr = mom.action_items.map(act => `• Task: ${act.task || ''} | Responsible: ${act.responsible_person || 'N/A'} | Deadline: ${act.deadline || 'N/A'}`).join('\n');
+      if (!shouldOmitSection(itemsStr)) {
+        renderSectionDOCX({ id: 'action_items', label: 'ACTION ITEMS TRACKER', content: itemsStr });
       }
-
-      docChildren.push(
-        new Table({
-          rows: tableRows,
-          width: { size: 100, type: WidthType.PERCENTAGE },
-        })
-      );
-      docChildren.push(new Paragraph({ text: "" }));
     }
-
-    // Recommendations & Benediction
-    if (mom.recommendations) {
-      docChildren.push(new Paragraph({ text: "Recommendations / Key Remarks", heading: HeadingLevel.HEADING_2 }));
-      docChildren.push(new Paragraph({ text: mom.recommendations }));
-      docChildren.push(new Paragraph({ text: "" }));
+    if (mom.recommendations && !shouldOmitSection(mom.recommendations)) {
+      renderSectionDOCX({ id: 'recommendations', label: 'RECOMMENDATIONS', content: mom.recommendations });
     }
-
-    if (mom.benediction) {
-      docChildren.push(new Paragraph({ text: "Benediction / Adjournment notes", heading: HeadingLevel.HEADING_2 }));
-      docChildren.push(new Paragraph({ text: mom.benediction, italics: true }));
-      docChildren.push(new Paragraph({ text: "" }));
+    if (mom.benediction && !shouldOmitSection(mom.benediction)) {
+      renderSectionDOCX({ id: 'benediction', label: 'BENEDICTION', content: mom.benediction });
     }
-
-    // Signatures
-    docChildren.push(new Paragraph({ text: "Approvals & Signatures", heading: HeadingLevel.HEADING_2 }));
-    docChildren.push(new Paragraph({ text: "" }));
-    docChildren.push(new Paragraph({
-      children: [
-        new TextRun({ text: "Faculty Recorder: ", bold: true }),
-        new TextRun({ text: mom.faculty_signature || "Not Signed", italics: true }),
-        new TextRun({ text: "   |   HOD Approval: ", bold: true }),
-        new TextRun({ text: mom.hod_signature || "Not Signed", italics: true }),
-        new TextRun({ text: "   |   Principal Sign-off: ", bold: true }),
-        new TextRun({ text: mom.principal_signature || "Not Signed", italics: true }),
-      ],
-    }));
   }
 
-  // Create DOCX Document object
   const doc = new Document({
+    styles: {
+      default: {
+        document: {
+          run: {
+            font: "Times New Roman",
+            size: 21, // 10.5pt
+            color: "000000",
+          },
+        },
+      },
+    },
     sections: [{
-      properties: {},
+      properties: {
+        page: {
+          margin: {
+            top: 1440,
+            bottom: 1440,
+            left: 1440,
+            right: 1440,
+          }
+        }
+      },
       children: docChildren,
     }],
   });

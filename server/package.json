@@ -1,7 +1,7 @@
 {
-  "name": "mcc-mrf-visitor-server",
+  "name": "ai-meeting-mom-server",
   "version": "1.0.0",
-  "description": "Backend API server for MCC-MRF Visitor Entry Management System",
+  "description": "Backend API server for AI Meeting Minutes (MoM) System",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

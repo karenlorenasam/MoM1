@@ -319,7 +319,7 @@ Return ONLY a valid JSON object. Do NOT wrap in markdown code fences or add text
           model: usedModel,
           messages: [{ role: 'user', content: prompt }],
           response_format: { type: 'json_object' }
-        }, { timeout: 180000 });
+        }, { timeout: 90000 });
       } catch (primaryError) {
         console.warn(`[AI Trace] Primary model ${usedModel} failed:`, primaryError.message);
         usedModel = 'nvidia/llama-3.1-nemotron-ultra-253b-v1';
@@ -329,7 +329,7 @@ Return ONLY a valid JSON object. Do NOT wrap in markdown code fences or add text
             model: usedModel,
             messages: [{ role: 'user', content: prompt }],
             response_format: { type: 'json_object' }
-          }, { timeout: 180000 });
+          }, { timeout: 90000 });
         } catch (fallbackError) {
           console.warn(`[AI Trace] Fallback model ${usedModel} failed:`, fallbackError.message);
           usedModel = 'meta-llama/llama-3.3-70b-instruct';
@@ -338,7 +338,7 @@ Return ONLY a valid JSON object. Do NOT wrap in markdown code fences or add text
             model: usedModel,
             messages: [{ role: 'user', content: prompt }],
             response_format: { type: 'json_object' }
-          }, { timeout: 180000 });
+          }, { timeout: 90000 });
         }
       }
 
